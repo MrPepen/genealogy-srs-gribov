@@ -19,7 +19,13 @@ def index():
         logs = api_get("/logs")
         missions = api_get("/missions")
         telemetry = api_get("/telemetry/latest")
-        health = api_get("/health")
+        try:
+            health = api_get("/health")
+        except requests.HTTPError as exc:
+            if exc.response is not None and exc.response.status_code == 503:
+                health = exc.response.json()
+            else:
+                raise
         return render_template("index.html", logs=logs, missions=missions,
                                telemetry=telemetry, health=health)
     except requests.RequestException:
