@@ -1,43 +1,47 @@
 # UAV Mission Control
 
-Учебный программный прототип интеллектуальной системы работы с полётными логами, полётными заданиями и телеметрией БПЛА.
+Учебное микросервисное приложение для практической работы по добавлению API Gateway.
 
-## Состав приложения
+## Компоненты и порты
 
-- Flight Logs Service — хранение и выдача полётных логов.
-- Missions Service — создание и проверка полётных заданий.
-- Telemetry Service — приём и выдача последней телеметрии.
-- API Gateway — единая точка входа, маршрутизация запросов, обработка ошибок и агрегированная проверка доступности сервисов.
-- Web App — браузерный интерфейс оператора.
+| Компонент | Порт | Назначение |
+|---|---:|---|
+| Flight Logs Service | 5001 | Полётные логи |
+| Missions Service | 5002 | Полётные задания |
+| UAV Service | 5003 | Учёт беспилотных аппаратов |
+| API Gateway | 8000 | Единая точка доступа |
+| Web App | 5004 | Веб-интерфейс Flask |
 
-Прототип работает с тестовыми данными и не подключается к реальному автопилоту. Он не отправляет команды управления БПЛА и не предназначен для выполнения реальных полётов.
+## Установка
 
-## Запуск в PyCharm
+Откройте каталог `uav_platform` в PyCharm, создайте виртуальное окружение и выполните:
 
-1. Откройте папку uav_platform как проект.
-2. Создайте виртуальное окружение Python.
-3. В терминале установите зависимости:
+```bash
+pip install -r requirements.txt
+```
 
-    pip install -r requirements.txt
+## Запуск
 
-4. Запустите каждый компонент в отдельном терминале из корня uav_platform:
+Запускайте каждый компонент в отдельном терминале из каталога `uav_platform`:
 
-    python flight_logs_service/app.py
-    python missions_service/app.py
-    python telemetry_service/app.py
-    uvicorn api_gateway.main:app --host 127.0.0.1 --port 8000 --reload
-    python web_app/app.py
+```bash
+python flight_logs_service/app.py
+python missions_service/app.py
+python uav_service/app.py
+uvicorn api_gateway.main:app --host 127.0.0.1 --port 8000
+python web_app/app.py
+```
 
-5. Откройте интерфейс: http://127.0.0.1:8080
-6. Документация API Gateway: http://127.0.0.1:8000/docs
-7. Состояние сервисов: http://127.0.0.1:8000/health
+Веб-интерфейс: http://127.0.0.1:5004  
+Swagger UI: http://127.0.0.1:8000/docs  
+Проверка состояния: http://127.0.0.1:8000/health
 
-## Основные маршруты API
+## Дополнительные задания
 
-- GET и POST /logs
-- GET /missions и POST /missions
-- POST /missions/{mission_id}/validate
-- GET /telemetry/latest и POST /telemetry
-- GET /health — проверка всех внутренних сервисов.
+- Остановите Flight Logs Service и выполните GET /logs через Gateway: ожидаемый результат — HTTP 503, при этом другие сервисы продолжают работать.
+- Для переноса Missions Service на порт 5012 в PowerShell выполните `$env:PORT="5012"`, затем `python missions_service/app.py`. В отдельном терминале перед запуском Gateway задайте `$env:MISSIONS_URL="http://127.0.0.1:5012"`.
+- Для добавления четвёртого полётного лога отправьте POST /logs с полем `"id": 4`, затем проверьте GET /logs.
+- Endpoint /health проверяет доступность всех трёх сервисов.
+- API Gateway регистрирует HTTP-метод, путь, код ответа и длительность запроса через Python logging.
 
-Все запросы к внутренним сервисам выполняются через API Gateway. При недоступности внутреннего сервиса шлюз возвращает HTTP 503.
+Данные хранятся в локальных JSON-файлах. Приложение является учебным прототипом: оно не подключается к автопилоту и не отправляет команды реальному БПЛА.
