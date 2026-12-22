@@ -1,5 +1,7 @@
-Flask==3.0.3
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
-httpx==0.27.2
-requests==2.32.3
+Flask==3.0.0
+Flask-RESTful==0.3.10
+Flask-WTF==1.2.1
+requests==2.31.0
+fastapi==0.104.1
+uvicorn==0.24.0
+httpx==0.25.2
