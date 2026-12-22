@@ -1,83 +1,78 @@
-from datetime import datetime, timezone
+import json
+import logging
+import os
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
-import json
+from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request
 
 app = Flask(__name__)
-DATA_DIR = Path(__file__).resolve().parent / "data"
-DATA_FILE = DATA_DIR / "missions.json"
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("missions")
+PORT = int(os.getenv("PORT", "5002"))
+DATA = Path(__file__).parent / "data" / "missions.json"
 LOCK = Lock()
 
 
-def read_missions():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if not DATA_FILE.exists():
-        return []
-    return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+def read_items():
+    DATA.parent.mkdir(parents=True, exist_ok=True)
+    if not DATA.exists():
+        DATA.write_text("[]", encoding="utf-8")
+    return json.loads(DATA.read_text(encoding="utf-8"))
 
 
-def write_missions(items):
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    DATA_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+def save_items(items):
+    DATA.parent.mkdir(parents=True, exist_ok=True)
+    DATA.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+@app.before_request
+def request_log():
+    log.info("%s %s", request.method, request.path)
 
 
 @app.get("/health")
 def health():
-    return jsonify({"service": "missions", "status": "ok"})
+    return jsonify(service="missions", status="ok")
 
 
 @app.get("/missions")
-def get_missions():
+def list_missions():
     with LOCK:
-        return jsonify(read_missions())
+        return jsonify(read_items())
 
 
 @app.get("/missions/<mission_id>")
 def get_mission(mission_id):
     with LOCK:
-        item = next((x for x in read_missions() if x["id"] == mission_id), None)
+        item = next((x for x in read_items() if str(x["id"]) == str(mission_id)), None)
     if item is None:
-        return jsonify({"error": "Mission not found"}), 404
+        return jsonify(error="Полётное задание не найдено"), 404
     return jsonify(item)
 
 
 @app.post("/missions")
 def create_mission():
-    payload = request.get_json(silent=True) or {}
-    required = ("name", "source_log_id", "drone_id")
-    missing = [key for key in required if not payload.get(key)]
+    body = request.get_json(silent=True) or {}
+    missing = [k for k in ("name", "uav_id", "source_log_id") if not body.get(k)]
     if missing:
-        return jsonify({"error": "Missing required fields", "fields": missing}), 400
-    item = {
-        "id": str(uuid4()),
-        "name": str(payload["name"]),
-        "source_log_id": str(payload["source_log_id"]),
-        "drone_id": str(payload["drone_id"]),
-        "status": "draft",
-        "created_at": datetime.now(timezone.utc).isoformat()
-    }
+        return jsonify(error="Не заполнены обязательные поля", fields=missing), 400
     with LOCK:
-        items = read_missions()
+        items = read_items()
+        item = {
+            "id": str(uuid4()),
+            "name": str(body["name"]),
+            "uav_id": str(body["uav_id"]),
+            "source_log_id": str(body["source_log_id"]),
+            "status": "draft",
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }
         items.append(item)
-        write_missions(items)
+        save_items(items)
     return jsonify(item), 201
 
 
-@app.post("/missions/<mission_id>/validate")
-def validate_mission(mission_id):
-    with LOCK:
-        items = read_missions()
-        item = next((x for x in items if x["id"] == mission_id), None)
-        if item is None:
-            return jsonify({"error": "Mission not found"}), 404
-        item["status"] = "ready_for_simulation"
-        item["validated_at"] = datetime.now(timezone.utc).isoformat()
-        write_missions(items)
-    return jsonify(item)
-
-
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5002, debug=True)
+    app.run(host="127.0.0.1", port=PORT, debug=False)
