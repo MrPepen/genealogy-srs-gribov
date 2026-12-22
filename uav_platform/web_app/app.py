@@ -1,99 +1,55 @@
-import os
-import requests
+import os, requests
 from flask import Flask, flash, redirect, render_template, request, url_for
-
-app = Flask(__name__)
-app.secret_key = os.getenv("FLASK_SECRET_KEY", "uav-demo-secret-change-me")
-GATEWAY_URL = os.getenv("GATEWAY_URL", "http://127.0.0.1:8000")
-
+app=Flask(__name__)
+app.secret_key=os.getenv("FLASK_SECRET_KEY","change-this-demo-secret")
+GATEWAY=os.getenv("GATEWAY_URL","http://127.0.0.1:8000")
 
 def api_get(path):
-    response = requests.get(f"{GATEWAY_URL}{path}", timeout=4)
-    response.raise_for_status()
-    return response.json()
-
+    response=requests.get(f"{GATEWAY}{path}",timeout=5); response.raise_for_status(); return response.json()
+def api_post(path,payload):
+    response=requests.post(f"{GATEWAY}{path}",json=payload,timeout=5); response.raise_for_status(); return response.json()
 
 @app.get("/")
-def index():
-    try:
-        logs = api_get("/logs")
-        missions = api_get("/missions")
-        telemetry = api_get("/telemetry/latest")
-        try:
-            health = api_get("/health")
-        except requests.HTTPError as exc:
-            if exc.response is not None and exc.response.status_code == 503:
-                health = exc.response.json()
-            else:
-                raise
-        return render_template("index.html", logs=logs, missions=missions,
-                               telemetry=telemetry, health=health)
-    except requests.RequestException:
-        return render_template("index.html", logs=[], missions=[], telemetry={},
-                               health={"status": "unavailable", "services": {}},
-                               gateway_error=True)
-
-
+def index(): return render_template("index.html")
+@app.get("/logs")
+def logs_page():
+    try: items=api_get("/logs"); error=None
+    except requests.RequestException as exc: items=[]; error=str(exc)
+    return render_template("logs.html",items=items,error=error)
 @app.post("/logs")
 def add_log():
-    payload = {
-        "title": request.form.get("title", "").strip(),
-        "drone_id": request.form.get("drone_id", "").strip(),
-        "started_at": request.form.get("started_at", "").strip(),
-        "points": []
-    }
-    try:
-        response = requests.post(f"{GATEWAY_URL}/logs", json=payload, timeout=4)
-        response.raise_for_status()
-        flash("Полётный лог сохранён.", "success")
-    except requests.RequestException as exc:
-        flash(f"Не удалось сохранить лог: {exc}", "error")
-    return redirect(url_for("index"))
-
-
+    payload={"title":request.form.get("title","").strip(),"uav_id":request.form.get("uav_id","").strip(),"started_at":request.form.get("started_at","").strip(),"points":[]}
+    try: api_post("/logs",payload); flash("Полётный лог сохранён.","success")
+    except requests.RequestException as exc: flash(f"Не удалось сохранить лог: {exc}","error")
+    return redirect(url_for("logs_page"))
+@app.get("/missions")
+def missions_page():
+    try: items=api_get("/missions"); error=None
+    except requests.RequestException as exc: items=[]; error=str(exc)
+    return render_template("missions.html",items=items,error=error)
 @app.post("/missions")
 def add_mission():
-    payload = {
-        "name": request.form.get("name", "").strip(),
-        "source_log_id": request.form.get("source_log_id", "").strip(),
-        "drone_id": request.form.get("drone_id", "").strip()
-    }
-    try:
-        response = requests.post(f"{GATEWAY_URL}/missions", json=payload, timeout=4)
-        response.raise_for_status()
-        flash("Полётное задание создано.", "success")
-    except requests.RequestException as exc:
-        flash(f"Не удалось создать задание: {exc}", "error")
-    return redirect(url_for("index"))
-
-
-@app.post("/telemetry")
-def add_telemetry():
-    payload = {
-        "drone_id": request.form.get("drone_id", "").strip(),
-        "latitude": request.form.get("latitude") or None,
-        "longitude": request.form.get("longitude") or None,
-        "altitude_m": request.form.get("altitude_m") or None,
-        "speed_m_s": request.form.get("speed_m_s") or None,
-        "battery_percent": request.form.get("battery_percent") or None,
-        "flight_mode": request.form.get("flight_mode", "MANUAL"),
-        "gps_quality": request.form.get("gps_quality", "unknown")
-    }
-    for key in ("latitude", "longitude", "altitude_m", "speed_m_s", "battery_percent"):
-        if payload[key] is not None:
-            try:
-                payload[key] = float(payload[key])
-            except ValueError:
-                flash(f"Поле {key} должно быть числом.", "error")
-                return redirect(url_for("index"))
-    try:
-        response = requests.post(f"{GATEWAY_URL}/telemetry", json=payload, timeout=4)
-        response.raise_for_status()
-        flash("Телеметрия принята.", "success")
-    except requests.RequestException as exc:
-        flash(f"Не удалось передать телеметрию: {exc}", "error")
-    return redirect(url_for("index"))
-
-
-if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=8080, debug=True)
+    payload={"name":request.form.get("name","").strip(),"uav_id":request.form.get("uav_id","").strip(),"source_log_id":request.form.get("source_log_id","").strip()}
+    try: api_post("/missions",payload); flash("Полётное задание создано.","success")
+    except requests.RequestException as exc: flash(f"Не удалось создать задание: {exc}","error")
+    return redirect(url_for("missions_page"))
+@app.get("/uav")
+def uav_page():
+    try: items=api_get("/uav"); error=None
+    except requests.RequestException as exc: items=[]; error=str(exc)
+    return render_template("uav.html",items=items,error=error)
+@app.post("/uav")
+def add_uav():
+    payload={"id":request.form.get("id","").strip(),"model":request.form.get("model","").strip(),"status":request.form.get("status","available").strip(),"max_flight_time_min":request.form.get("max_flight_time_min") or None}
+    if payload["max_flight_time_min"]:
+        try: payload["max_flight_time_min"]=int(payload["max_flight_time_min"])
+        except ValueError:
+            flash("Время полёта должно быть целым числом.","error"); return redirect(url_for("uav_page"))
+    try: api_post("/uav",payload); flash("БПЛА зарегистрирован.","success")
+    except requests.RequestException as exc: flash(f"Не удалось зарегистрировать БПЛА: {exc}","error")
+    return redirect(url_for("uav_page"))
+@app.get("/health")
+def web_health():
+    try: return {"web_app":"ok","gateway":api_get("/health")}
+    except requests.RequestException as exc: return {"web_app":"ok","gateway":"unavailable","error":str(exc)},503
+if __name__=="__main__": app.run(host="127.0.0.1",port=5004,debug=False)
