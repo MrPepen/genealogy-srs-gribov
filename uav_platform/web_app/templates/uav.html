@@ -1,1 +1,27 @@
-{% extends "base.html" %}{% block title %}Беспилотные аппараты{% endblock %}{% block content %}<h2>Беспилотные аппараты</h2>{% if error %}<p class="flash error">Ошибка получения данных: {{ error }}</p>{% endif %}<section class="panel"><h3>Зарегистрировать БПЛА</h3><form method="post" action="/uav"><label>Идентификатор<input name="id" required placeholder="UAV-002"></label><label>Модель<input name="model" required></label><label>Состояние<select name="status"><option value="available">Доступен</option><option value="maintenance">Обслуживание</option></select></label><label>Максимальное время полёта, мин<input name="max_flight_time_min" type="number" min="1"></label><button>Зарегистрировать</button></form></section><section class="panel"><h3>Зарегистрированные аппараты</h3>{% if items %}<div class="table-wrap"><table><tr><th>ID</th><th>Модель</th><th>Состояние</th><th>Время полёта, мин</th></tr>{% for x in items %}<tr><td>{{ x.id }}</td><td>{{ x.model }}</td><td>{{ x.status }}</td><td>{{ x.max_flight_time_min or '—' }}</td></tr>{% endfor %}</table></div>{% else %}<p>Аппаратов пока нет.</p>{% endif %}</section>{% endblock %}
+{% extends "base.html" %}
+{% block title %}Беспилотные аппараты{% endblock %}
+{% block content %}
+<h2>Беспилотные аппараты</h2>
+{% if error %}<p class="flash error">Не удалось загрузить список БПЛА: {{ error }}</p>{% endif %}
+<section class="panel">
+  <h3>Зарегистрировать БПЛА</h3>
+  <form method="post" action="/uav">
+    <label>Идентификатор<input name="id" required placeholder="UAV-004"></label>
+    <label>Модель<input name="model" required placeholder="Quadcopter X4"></label>
+    <label>Состояние<select name="status"><option value="available">Доступен</option><option value="maintenance">Обслуживание</option></select></label>
+    <label>Максимальное время полёта, мин<input name="max_flight_time_min" type="number" min="1"></label>
+    <button type="submit">Зарегистрировать БПЛА</button>
+  </form>
+</section>
+<section class="panel">
+  <h3>Зарегистрированные аппараты</h3>
+  {% if uav_list %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Модель</th><th>Состояние</th><th>Время полёта, мин</th></tr></thead>
+    <tbody>{% for item in uav_list %}
+      <tr><td>{{ item.id }}</td><td>{{ item.model }}</td><td>{{ item.status }}</td><td>{{ item.max_flight_time_min or '—' }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>Беспилотные аппараты пока не зарегистрированы.</p>{% endif %}
+</section>
+{% endblock %}
