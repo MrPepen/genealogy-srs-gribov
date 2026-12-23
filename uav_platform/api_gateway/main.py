@@ -1,141 +1,221 @@
-import asyncio
 import logging
 import os
-import time
 
-import httpx
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+import grpc
+from fastapi import FastAPI, HTTPException
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s %(message)s"
-)
-logger = logging.getLogger("api_gateway")
+import flight_logs_pb2
+import flight_logs_pb2_grpc
+import missions_pb2
+import missions_pb2_grpc
+import uav_pb2
+import uav_pb2_grpc
 
-FLIGHT_LOGS_SERVICE = os.getenv("FLIGHT_LOGS_URL", "http://127.0.0.1:5001")
-MISSIONS_SERVICE = os.getenv("MISSIONS_URL", "http://127.0.0.1:5002")
-UAV_SERVICE = os.getenv("UAV_URL", "http://127.0.0.1:5003")
-REQUEST_TIMEOUT = float(os.getenv("REQUEST_TIMEOUT", "5.0"))
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger("rest_to_grpc_gateway")
+
+FLIGHT_LOGS_TARGET = os.getenv("FLIGHT_LOGS_GRPC_TARGET", "127.0.0.1:5001")
+MISSIONS_TARGET = os.getenv("MISSIONS_GRPC_TARGET", "127.0.0.1:5002")
+UAV_TARGET = os.getenv("UAV_GRPC_TARGET", "127.0.0.1:5003")
+GRPC_TIMEOUT = float(os.getenv("GRPC_TIMEOUT", "4.0"))
 
 app = FastAPI(
-    title="UAV Mission API Gateway",
-    version="1.0.0",
-    description="Единая точка доступа к сервисам полётных логов, заданий и беспилотных аппаратов."
+    title="UAV Mission API Gateway (REST to gRPC)",
+    description="Внешний REST/JSON интерфейс и внутреннее взаимодействие с gRPC-сервисами БПЛА.",
+    version="2.0.0"
 )
 
 
-@app.middleware("http")
-async def log_incoming_requests(request: Request, call_next):
-    started_at = time.perf_counter()
-    try:
-        response = await call_next(request)
-        elapsed = time.perf_counter() - started_at
-        logger.info(
-            "%s %s -> %s (%.3f sec)",
-            request.method, request.url.path, response.status_code, elapsed
-        )
-        return response
-    except Exception:
-        logger.exception("Ошибка обработки запроса %s %s", request.method, request.url.path)
-        raise
+def handle_grpc_error(error: grpc.RpcError, service_name: str):
+    code = error.code()
+    details = error.details() or "Неизвестная ошибка gRPC"
+    logger.warning("gRPC error from %s: %s — %s", service_name, code, details)
+    if code == grpc.StatusCode.UNAVAILABLE:
+        raise HTTPException(status_code=503, detail=f"gRPC {service_name} Service is unavailable")
+    if code == grpc.StatusCode.NOT_FOUND:
+        raise HTTPException(status_code=404, detail=details)
+    if code == grpc.StatusCode.INVALID_ARGUMENT:
+        raise HTTPException(status_code=400, detail=details)
+    if code == grpc.StatusCode.ALREADY_EXISTS:
+        raise HTTPException(status_code=409, detail=details)
+    raise HTTPException(status_code=500, detail=f"Internal gRPC error: {details}")
 
 
-async def forward_request(method: str, url: str, payload=None):
-    try:
-        async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
-            response = await client.request(method, url, json=payload)
-            response.raise_for_status()
-            return response.json() if response.content else {}
-    except httpx.HTTPStatusError as exc:
-        try:
-            detail = exc.response.json()
-        except ValueError:
-            detail = exc.response.text
-        raise HTTPException(status_code=exc.response.status_code, detail=detail)
-    except httpx.RequestError as exc:
-        logger.error("Внутренний сервис недоступен (%s): %s", url, exc)
-        raise HTTPException(
-            status_code=503,
-            detail=f"Внутренний сервис временно недоступен: {url}"
-        )
+def log_to_dict(item):
+    return {
+        "id": item.id,
+        "title": item.title,
+        "uav_id": item.uav_id,
+        "started_at": item.started_at,
+        "ended_at": item.ended_at,
+        "points": [
+            {"latitude": point.latitude, "longitude": point.longitude, "altitude_m": point.altitude_m}
+            for point in item.points
+        ]
+    }
+
+
+def mission_to_dict(item):
+    return {
+        "id": item.id,
+        "name": item.name,
+        "uav_id": item.uav_id,
+        "source_log_id": item.source_log_id,
+        "status": item.status,
+        "created_at": item.created_at
+    }
+
+
+def uav_to_dict(item):
+    return {
+        "id": item.id,
+        "model": item.model,
+        "status": item.status,
+        "max_flight_time_min": item.max_flight_time_min
+    }
 
 
 @app.get("/")
-async def root():
-    return {"application": "UAV Mission API Gateway", "status": "running"}
+def root():
+    return {"application": "UAV Mission API Gateway", "status": "running", "backend_protocol": "gRPC"}
 
 
-@app.get("/health")
-async def health():
-    services = {
-        "flight_logs": f"{FLIGHT_LOGS_SERVICE}/health",
-        "missions": f"{MISSIONS_SERVICE}/health",
-        "uav": f"{UAV_SERVICE}/health"
-    }
-
-    async def check_service(name, url):
-        try:
-            async with httpx.AsyncClient(timeout=2.0) as client:
-                response = await client.get(url)
-                response.raise_for_status()
-                return name, {"status": "ok", "details": response.json()}
-        except Exception as exc:
-            return name, {"status": "unavailable", "error": str(exc)}
-
-    results = dict(await asyncio.gather(
-        *(check_service(name, url) for name, url in services.items())
-    ))
-    overall_status = (
-        "ok" if all(item["status"] == "ok" for item in results.values())
-        else "degraded"
-    )
-    return JSONResponse(
-        content={"status": overall_status, "services": results},
-        status_code=200 if overall_status == "ok" else 503
-    )
-
-
+# REST -> gRPC: Flight Logs Service
 @app.get("/logs")
-async def get_logs():
-    return await forward_request("GET", f"{FLIGHT_LOGS_SERVICE}/logs")
+def get_logs():
+    try:
+        with grpc.insecure_channel(FLIGHT_LOGS_TARGET) as channel:
+            stub = flight_logs_pb2_grpc.FlightLogsServiceStub(channel)
+            response = stub.GetLogs(flight_logs_pb2.Empty(), timeout=GRPC_TIMEOUT)
+            return [log_to_dict(item) for item in response.logs]
+    except grpc.RpcError as error:
+        handle_grpc_error(error, "Flight Logs")
 
 
 @app.get("/logs/{log_id}")
-async def get_log(log_id: str):
-    return await forward_request("GET", f"{FLIGHT_LOGS_SERVICE}/logs/{log_id}")
+def get_log(log_id: int):
+    try:
+        with grpc.insecure_channel(FLIGHT_LOGS_TARGET) as channel:
+            stub = flight_logs_pb2_grpc.FlightLogsServiceStub(channel)
+            response = stub.GetLog(flight_logs_pb2.FlightLogRequest(log_id=log_id), timeout=GRPC_TIMEOUT)
+            return log_to_dict(response)
+    except grpc.RpcError as error:
+        handle_grpc_error(error, "Flight Logs")
 
 
 @app.post("/logs")
-async def create_log(payload: dict):
-    return await forward_request("POST", f"{FLIGHT_LOGS_SERVICE}/logs", payload)
+def create_log(payload: dict):
+    required = ("title", "uav_id", "started_at")
+    missing = [field for field in required if not payload.get(field)]
+    if missing:
+        raise HTTPException(status_code=400, detail={"error": "Не заполнены обязательные поля", "fields": missing})
+    try:
+        request = flight_logs_pb2.CreateFlightLogRequest(
+            title=str(payload["title"]),
+            uav_id=str(payload["uav_id"]),
+            started_at=str(payload["started_at"]),
+            ended_at=str(payload.get("ended_at") or "")
+        )
+        for point in payload.get("points", []):
+            request.points.add(
+                latitude=float(point.get("latitude", 0)),
+                longitude=float(point.get("longitude", 0)),
+                altitude_m=float(point.get("altitude_m", 0))
+            )
+        with grpc.insecure_channel(FLIGHT_LOGS_TARGET) as channel:
+            stub = flight_logs_pb2_grpc.FlightLogsServiceStub(channel)
+            response = stub.CreateLog(request, timeout=GRPC_TIMEOUT)
+            return log_to_dict(response)
+    except (grpc.RpcError, TypeError, ValueError) as error:
+        if isinstance(error, grpc.RpcError):
+            handle_grpc_error(error, "Flight Logs")
+        raise HTTPException(status_code=400, detail=f"Некорректные данные полётного лога: {error}")
 
 
+# REST -> gRPC: Missions Service
 @app.get("/missions")
-async def get_missions():
-    return await forward_request("GET", f"{MISSIONS_SERVICE}/missions")
+def get_missions():
+    try:
+        with grpc.insecure_channel(MISSIONS_TARGET) as channel:
+            stub = missions_pb2_grpc.MissionsServiceStub(channel)
+            response = stub.GetMissions(missions_pb2.Empty(), timeout=GRPC_TIMEOUT)
+            return [mission_to_dict(item) for item in response.missions]
+    except grpc.RpcError as error:
+        handle_grpc_error(error, "Missions")
 
 
 @app.get("/missions/{mission_id}")
-async def get_mission(mission_id: str):
-    return await forward_request("GET", f"{MISSIONS_SERVICE}/missions/{mission_id}")
+def get_mission(mission_id: str):
+    try:
+        with grpc.insecure_channel(MISSIONS_TARGET) as channel:
+            stub = missions_pb2_grpc.MissionsServiceStub(channel)
+            response = stub.GetMission(missions_pb2.MissionRequest(mission_id=mission_id), timeout=GRPC_TIMEOUT)
+            return mission_to_dict(response)
+    except grpc.RpcError as error:
+        handle_grpc_error(error, "Missions")
 
 
 @app.post("/missions")
-async def create_mission(payload: dict):
-    return await forward_request("POST", f"{MISSIONS_SERVICE}/missions", payload)
+def create_mission(payload: dict):
+    required = ("name", "uav_id", "source_log_id")
+    missing = [field for field in required if not payload.get(field)]
+    if missing:
+        raise HTTPException(status_code=400, detail={"error": "Не заполнены обязательные поля", "fields": missing})
+    try:
+        request = missions_pb2.CreateMissionRequest(
+            name=str(payload["name"]),
+            uav_id=str(payload["uav_id"]),
+            source_log_id=str(payload["source_log_id"])
+        )
+        with grpc.insecure_channel(MISSIONS_TARGET) as channel:
+            stub = missions_pb2_grpc.MissionsServiceStub(channel)
+            response = stub.CreateMission(request, timeout=GRPC_TIMEOUT)
+            return mission_to_dict(response)
+    except grpc.RpcError as error:
+        handle_grpc_error(error, "Missions")
 
 
+# REST -> gRPC: UAV Service
 @app.get("/uav")
-async def get_uav_list():
-    return await forward_request("GET", f"{UAV_SERVICE}/uav")
+def get_uav_list():
+    try:
+        with grpc.insecure_channel(UAV_TARGET) as channel:
+            stub = uav_pb2_grpc.UAVServiceStub(channel)
+            response = stub.GetUAVs(uav_pb2.Empty(), timeout=GRPC_TIMEOUT)
+            return [uav_to_dict(item) for item in response.uavs]
+    except grpc.RpcError as error:
+        handle_grpc_error(error, "UAV")
 
 
 @app.get("/uav/{uav_id}")
-async def get_uav(uav_id: str):
-    return await forward_request("GET", f"{UAV_SERVICE}/uav/{uav_id}")
+def get_uav(uav_id: str):
+    try:
+        with grpc.insecure_channel(UAV_TARGET) as channel:
+            stub = uav_pb2_grpc.UAVServiceStub(channel)
+            response = stub.GetUAV(uav_pb2.UAVRequest(uav_id=uav_id), timeout=GRPC_TIMEOUT)
+            return uav_to_dict(response)
+    except grpc.RpcError as error:
+        handle_grpc_error(error, "UAV")
 
 
 @app.post("/uav")
-async def create_uav(payload: dict):
-    return await forward_request("POST", f"{UAV_SERVICE}/uav", payload)
+def create_uav(payload: dict):
+    required = ("id", "model")
+    missing = [field for field in required if not payload.get(field)]
+    if missing:
+        raise HTTPException(status_code=400, detail={"error": "Не заполнены обязательные поля", "fields": missing})
+    try:
+        request = uav_pb2.CreateUAVRequest(
+            id=str(payload["id"]),
+            model=str(payload["model"]),
+            status=str(payload.get("status") or "available"),
+            max_flight_time_min=int(payload.get("max_flight_time_min") or 0)
+        )
+        with grpc.insecure_channel(UAV_TARGET) as channel:
+            stub = uav_pb2_grpc.UAVServiceStub(channel)
+            response = stub.CreateUAV(request, timeout=GRPC_TIMEOUT)
+            return uav_to_dict(response)
+    except (grpc.RpcError, TypeError, ValueError) as error:
+        if isinstance(error, grpc.RpcError):
+            handle_grpc_error(error, "UAV")
+        raise HTTPException(status_code=400, detail=f"Некорректные данные БПЛА: {error}")
