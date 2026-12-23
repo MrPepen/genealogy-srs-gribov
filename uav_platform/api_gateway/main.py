@@ -107,8 +107,7 @@ async def get_log(log_id: str):
 
 
 @app.post("/logs")
-async def create_log(request: Request):
-    payload = await request.json()
+async def create_log(payload: dict):
     return await forward_request("POST", f"{FLIGHT_LOGS_SERVICE}/logs", payload)
 
 
@@ -123,8 +122,7 @@ async def get_mission(mission_id: str):
 
 
 @app.post("/missions")
-async def create_mission(request: Request):
-    payload = await request.json()
+async def create_mission(payload: dict):
     return await forward_request("POST", f"{MISSIONS_SERVICE}/missions", payload)
 
 
@@ -139,6 +137,5 @@ async def get_uav(uav_id: str):
 
 
 @app.post("/uav")
-async def create_uav(request: Request):
-    payload = await request.json()
+async def create_uav(payload: dict):
     return await forward_request("POST", f"{UAV_SERVICE}/uav", payload)
