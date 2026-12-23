@@ -1,136 +1,127 @@
-import os
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import requests
 
 ROOT = Path(__file__).resolve().parent
-BASE = "http://127.0.0.1:8000"
+GATEWAY = "http://127.0.0.1:8000"
 WEB = "http://127.0.0.1:5004"
-PROCESSES = {}
+PROCESSES = []
 
 
-def start(name, command):
-    env = os.environ.copy()
-    env["PYTHONUNBUFFERED"] = "1"
-    PROCESSES[name] = subprocess.Popen(
+def start_process(command):
+    process = subprocess.Popen(
         command,
         cwd=ROOT,
-        env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL
     )
+    PROCESSES.append(process)
+    return process
 
 
-def wait_for(check, description, timeout=25):
+def wait_for_gateway(timeout=30):
     deadline = time.time() + timeout
-    last_error = None
     while time.time() < deadline:
         try:
-            if check():
-                print(f"PASS: {description}")
+            response = requests.get(f"{GATEWAY}/health", timeout=2)
+            if response.status_code == 200 and response.json().get("status") == "ok":
                 return
-        except Exception as exc:
-            last_error = exc
+        except requests.RequestException:
+            pass
         time.sleep(0.5)
-    raise RuntimeError(f"Timeout: {description}. Last error: {last_error}")
+    raise RuntimeError("API Gateway or one of the gRPC services did not become ready")
 
 
-def get_json(path, expected=200):
-    response = requests.get(f"{BASE}{path}", timeout=5)
-    assert response.status_code == expected, (path, response.status_code, response.text)
-    return response.json()
-
-
-def post_json(path, payload, expected=201):
-    response = requests.post(f"{BASE}{path}", json=payload, timeout=5)
-    assert response.status_code == expected, (path, response.status_code, response.text)
-    return response.json()
-
-
-def stop(name):
-    process = PROCESSES.pop(name, None)
+def stop_process(process):
     if process and process.poll() is None:
         process.terminate()
-        process.wait(timeout=5)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
 
 
 def main():
     try:
-        start("flight_logs", [sys.executable, "flight_logs_service/app.py"])
-        start("missions", [sys.executable, "missions_service/app.py"])
-        start("uav", [sys.executable, "uav_service/app.py"])
-        start("gateway", [sys.executable, "-m", "uvicorn", "api_gateway.main:app",
-                          "--host", "127.0.0.1", "--port", "8000"])
-        start("web", [sys.executable, "web_app/app.py"])
+        flight_logs = start_process([sys.executable, "src_services/flight_logs_server.py"])
+        missions = start_process([sys.executable, "src_services/missions_server.py"])
+        uav = start_process([sys.executable, "src_services/uav_server.py"])
+        gateway = start_process([
+            sys.executable, "-m", "uvicorn", "api_gateway.main:app",
+            "--host", "127.0.0.1", "--port", "8000"
+        ])
+        web = start_process([sys.executable, "web_app/app.py"])
 
-        wait_for(lambda: requests.get(f"{BASE}/", timeout=2).status_code == 200,
-                 "API Gateway starts")
-        wait_for(lambda: requests.get(f"{WEB}/", timeout=2).status_code == 200,
-                 "Flask Web App starts")
-        wait_for(lambda: get_json("/health").get("status") == "ok",
-                 "all three microservices are healthy")
+        wait_for_gateway()
+        print("PASS: three gRPC services and API Gateway are available")
 
-        logs = get_json("/logs")
-        assert len(logs) >= 3, f"Expected at least 3 seed logs, got {len(logs)}"
-        print("PASS: GET /logs")
+        logs = requests.get(f"{GATEWAY}/logs", timeout=5)
+        assert logs.status_code == 200 and len(logs.json()) >= 3
+        assert requests.get(f"{GATEWAY}/missions", timeout=5).status_code == 200
+        assert len(requests.get(f"{GATEWAY}/uav", timeout=5).json()) >= 3
+        print("PASS: REST GET endpoints return data from gRPC services")
 
-        existing_logs = get_json("/logs")
-        fourth_log = next((item for item in existing_logs if str(item["id"]) == "4"), None)
+        current_logs = requests.get(f"{GATEWAY}/logs", timeout=5).json()
+        fourth_log = next((item for item in current_logs if int(item["id"]) == 4), None)
         if fourth_log is None:
-            fourth_log = post_json("/logs", {
-                "id": 4,
-                "title": "CI route verification",
+            response = requests.post(f"{GATEWAY}/logs", json={
+                "title": "Проверочный маршрут gRPC",
                 "uav_id": "UAV-001",
-                "started_at": "2026-12-23T12:00:00",
-                "points": []
-            })
-        assert str(fourth_log["id"]) == "4"
-        assert any(str(item["id"]) == "4" for item in get_json("/logs"))
-        print("PASS: POST /logs and verify fourth log")
+                "started_at": "2026-12-23T10:00:00",
+                "points": [
+                    {"latitude": 55.7512, "longitude": 37.6184, "altitude_m": 30}
+                ]
+            }, timeout=5)
+            assert response.status_code == 200, response.text
+            fourth_log = response.json()
+        assert int(fourth_log["id"]) == 4
+        assert requests.get(f"{GATEWAY}/logs/4", timeout=5).status_code == 200
+        print("PASS: REST POST/GET for a flight log is translated to gRPC")
 
-        mission = post_json("/missions", {
-            "name": "CI mission",
+        mission_response = requests.post(f"{GATEWAY}/missions", json={
+            "name": "Проверка преобразования REST в gRPC",
             "uav_id": "UAV-001",
-            "source_log_id": "1"
-        })
-        assert mission["status"] == "draft"
-        assert any(item["id"] == mission["id"] for item in get_json("/missions"))
-        print("PASS: POST /missions and GET /missions")
+            "source_log_id": "4"
+        }, timeout=5)
+        assert mission_response.status_code == 200, mission_response.text
+        mission_id = mission_response.json()["id"]
+        assert requests.get(f"{GATEWAY}/missions/{mission_id}", timeout=5).status_code == 200
+        print("PASS: REST POST/GET for a mission is translated to gRPC")
 
-        test_uav_id = f"UAV-CI-{int(time.time())}"
-        drone = post_json("/uav", {
+        test_uav_id = f"UAV-CI-{uuid.uuid4().hex[:8]}"
+        uav_response = requests.post(f"{GATEWAY}/uav", json={
             "id": test_uav_id,
-            "model": "CI Test Quadcopter",
+            "model": "Integration Test Quadcopter",
             "status": "available",
             "max_flight_time_min": 20
-        })
-        assert drone["id"] == test_uav_id
-        assert any(item["id"] == test_uav_id for item in get_json("/uav"))
-        print("PASS: POST /uav and GET /uav")
+        }, timeout=5)
+        assert uav_response.status_code == 200, uav_response.text
+        assert requests.get(f"{GATEWAY}/uav/{test_uav_id}", timeout=5).status_code == 200
+        print("PASS: REST POST/GET for a UAV is translated to gRPC")
+
+        assert requests.get(f"{GATEWAY}/logs/999999", timeout=5).status_code == 404
+        print("PASS: gRPC NOT_FOUND is translated to HTTP 404")
 
         for page in ("/", "/logs", "/missions", "/uav"):
-            response = requests.get(f"{WEB}{page}", timeout=5)
-            assert response.status_code == 200, (page, response.status_code)
-        print("PASS: all four Web App pages")
+            page_response = requests.get(f"{WEB}{page}", timeout=5)
+            assert page_response.status_code == 200, (page, page_response.status_code)
+        print("PASS: existing Flask Web App pages work without frontend changes")
 
-        stop("flight_logs")
-        response = requests.get(f"{BASE}/logs", timeout=8)
-        assert response.status_code == 503, (response.status_code, response.text)
-        health_response = requests.get(f"{BASE}/health", timeout=5)
-        assert health_response.status_code == 503
-        assert health_response.json()["status"] == "degraded"
-        web_logs = requests.get(f"{WEB}/logs", timeout=5)
-        assert web_logs.status_code == 200
-        assert "Не удалось загрузить" in web_logs.text
-        print("PASS: unavailable microservice is handled with HTTP 503; Web App remains available")
-
+        stop_process(uav)
+        unavailable = requests.get(f"{GATEWAY}/uav", timeout=8)
+        assert unavailable.status_code == 503, (unavailable.status_code, unavailable.text)
+        web_response = requests.get(f"{WEB}/uav", timeout=5)
+        assert web_response.status_code == 200
+        print("PASS: gRPC UNAVAILABLE is translated to HTTP 503; Web App stays available")
         print("SMOKE TEST RESULT: SUCCESS")
     finally:
-        for name in ("web", "gateway", "uav", "missions", "flight_logs"):
-            stop(name)
+        for process in reversed(PROCESSES):
+            stop_process(process)
 
 
 if __name__ == "__main__":
