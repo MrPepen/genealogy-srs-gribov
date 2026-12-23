@@ -23,6 +23,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Compile Protocol Buffers contracts
+        working-directory: uav_platform
+        run: |
+          python -m grpc_tools.protoc -I./protobufs --python_out=. --grpc_python_out=. ./protobufs/flight_logs.proto
+          python -m grpc_tools.protoc -I./protobufs --python_out=. --grpc_python_out=. ./protobufs/missions.proto
+          python -m grpc_tools.protoc -I./protobufs --python_out=. --grpc_python_out=. ./protobufs/uav.proto
+
       - name: Check Python syntax
         working-directory: uav_platform
         run: python -m compileall -q .
