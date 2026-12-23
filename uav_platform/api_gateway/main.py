@@ -3,6 +3,7 @@ import os
 
 import grpc
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 
 import flight_logs_pb2
 import flight_logs_pb2_grpc
@@ -78,6 +79,44 @@ def uav_to_dict(item):
 @app.get("/")
 def root():
     return {"application": "UAV Mission API Gateway", "status": "running", "backend_protocol": "gRPC"}
+
+
+@app.get("/health")
+def health():
+    checks = {}
+
+    try:
+        with grpc.insecure_channel(FLIGHT_LOGS_TARGET) as channel:
+            flight_logs_pb2_grpc.FlightLogsServiceStub(channel).GetLogs(
+                flight_logs_pb2.Empty(), timeout=GRPC_TIMEOUT
+            )
+        checks["flight_logs"] = {"status": "ok"}
+    except grpc.RpcError as error:
+        checks["flight_logs"] = {"status": "unavailable", "error": error.code().name}
+
+    try:
+        with grpc.insecure_channel(MISSIONS_TARGET) as channel:
+            missions_pb2_grpc.MissionsServiceStub(channel).GetMissions(
+                missions_pb2.Empty(), timeout=GRPC_TIMEOUT
+            )
+        checks["missions"] = {"status": "ok"}
+    except grpc.RpcError as error:
+        checks["missions"] = {"status": "unavailable", "error": error.code().name}
+
+    try:
+        with grpc.insecure_channel(UAV_TARGET) as channel:
+            uav_pb2_grpc.UAVServiceStub(channel).GetUAVs(
+                uav_pb2.Empty(), timeout=GRPC_TIMEOUT
+            )
+        checks["uav"] = {"status": "ok"}
+    except grpc.RpcError as error:
+        checks["uav"] = {"status": "unavailable", "error": error.code().name}
+
+    status = "ok" if all(item["status"] == "ok" for item in checks.values()) else "degraded"
+    return JSONResponse(
+        content={"status": status, "services": checks},
+        status_code=200 if status == "ok" else 503
+    )
 
 
 # REST -> gRPC: Flight Logs Service
