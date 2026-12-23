@@ -1,1 +1,26 @@
-{% extends "base.html" %}{% block title %}Полётные логи{% endblock %}{% block content %}<h2>Полётные логи</h2>{% if error %}<p class="flash error">Ошибка получения данных: {{ error }}</p>{% endif %}<section class="panel"><h3>Добавить полётный лог</h3><form method="post" action="/logs"><label>Название<input name="title" required></label><label>ID беспилотника<input name="uav_id" required placeholder="UAV-001"></label><label>Время начала<input name="started_at" type="datetime-local" required></label><button>Сохранить лог</button></form></section><section class="panel"><h3>Сохранённые записи</h3>{% if items %}<div class="table-wrap"><table><tr><th>ID</th><th>Название</th><th>БПЛА</th><th>Начало</th><th>Точки</th></tr>{% for x in items %}<tr><td>{{ x.id }}</td><td>{{ x.title }}</td><td>{{ x.uav_id }}</td><td>{{ x.started_at }}</td><td>{{ x.points|length }}</td></tr>{% endfor %}</table></div>{% else %}<p>Записей пока нет.</p>{% endif %}</section>{% endblock %}
+{% extends "base.html" %}
+{% block title %}Полётные логи{% endblock %}
+{% block content %}
+<h2>Полётные логи</h2>
+{% if error %}<p class="flash error">Не удалось загрузить полётные логи: {{ error }}</p>{% endif %}
+<section class="panel">
+  <h3>Добавить полётный лог</h3>
+  <form method="post" action="/logs">
+    <label>Название маршрута<input name="title" required placeholder="Учебный маршрут В"></label>
+    <label>ID беспилотника<input name="uav_id" required placeholder="UAV-001"></label>
+    <label>Время начала<input name="started_at" type="datetime-local" required></label>
+    <button type="submit">Сохранить лог</button>
+  </form>
+</section>
+<section class="panel">
+  <h3>Сохранённые записи</h3>
+  {% if logs %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Название</th><th>БПЛА</th><th>Начало</th><th>Точек маршрута</th></tr></thead>
+    <tbody>{% for item in logs %}
+      <tr><td>{{ item.id }}</td><td>{{ item.title }}</td><td>{{ item.uav_id }}</td><td>{{ item.started_at }}</td><td>{{ item.points|length }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>Полётных логов пока нет.</p>{% endif %}
+</section>
+{% endblock %}
