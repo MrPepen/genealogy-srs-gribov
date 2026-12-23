@@ -84,6 +84,7 @@ python web_app/app.py
 
 - Web App: http://localhost:5004
 - Swagger UI: http://localhost:8000/docs
+- Проверка gRPC-сервисов через Gateway: http://localhost:8000/health
 - Полётные логи: http://localhost:8000/logs
 - Полётные задания: http://localhost:8000/missions
 - Беспилотные аппараты: http://localhost:8000/uav
