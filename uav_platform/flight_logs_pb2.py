@@ -1,0 +1,7 @@
+# Generated from protobufs/flight_logs.proto. Do not edit manually.
+from google.protobuf import descriptor_pool as _descriptor_pool
+from google.protobuf.internal import builder as _builder
+
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x11flight_logs.proto\x12\nflightlogs"\x07\n\x05Empty"E\n\nRoutePoint\x12\x10\n\x08latitude\x18\x01 \x01(\x01\x12\x11\n\tlongitude\x18\x02 \x01(\x01\x12\x12\n\naltitude_m\x18\x03 \x01(\x01""\n\x10FlightLogRequest\x12\x0e\n\x06log_id\x18\x01 \x01(\x05"\x85\x01\n\x16CreateFlightLogRequest\x12\r\n\x05title\x18\x01 \x01(\t\x12\x0e\n\x06uav_id\x18\x02 \x01(\t\x12\x12\n\nstarted_at\x18\x03 \x01(\t\x12\x10\n\x08ended_at\x18\x04 \x01(\t\x12&\n\x06points\x18\x05 \x03(\x0b2\x16.flightlogs.RoutePoint"\x8c\x01\n\x11FlightLogResponse\x12\n\n\x02id\x18\x01 \x01(\x05\x12\r\n\x05title\x18\x02 \x01(\t\x12\x0e\n\x06uav_id\x18\x03 \x01(\t\x12\x12\n\nstarted_at\x18\x04 \x01(\t\x12\x10\n\x08ended_at\x18\x05 \x01(\t\x12&\n\x06points\x18\x06 \x03(\x0b2\x16.flightlogs.RoutePoint"<\n\rFlightLogList\x12+\n\x04logs\x18\x01 \x03(\x0b2\x1d.flightlogs.FlightLogResponse2\xe3\x01\n\x11FlightLogsService\x127\n\x07GetLogs\x12\x11.flightlogs.Empty\x1a\x19.flightlogs.FlightLogList\x12E\n\x06GetLog\x12\x1c.flightlogs.FlightLogRequest\x1a\x1d.flightlogs.FlightLogResponse\x12N\n\tCreateLog\x12".flightlogs.CreateFlightLogRequest\x1a\x1d.flightlogs.FlightLogResponseb\x06proto3')
+_builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, globals())
+_builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'flight_logs_pb2', globals())
