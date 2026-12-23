@@ -53,14 +53,14 @@ def stop_process(process):
 
 def main():
     try:
-        flight_logs = start_process([sys.executable, "src_services/flight_logs_server.py"])
-        missions = start_process([sys.executable, "src_services/missions_server.py"])
+        start_process([sys.executable, "src_services/flight_logs_server.py"])
+        start_process([sys.executable, "src_services/missions_server.py"])
         uav = start_process([sys.executable, "src_services/uav_server.py"])
-        gateway = start_process([
+        start_process([
             sys.executable, "-m", "uvicorn", "api_gateway.main:app",
             "--host", "127.0.0.1", "--port", "8000"
         ])
-        web = start_process([sys.executable, "web_app/app.py"])
+        start_process([sys.executable, "web_app/app.py"])
 
         wait_for_gateway()
         print("PASS: three gRPC services and API Gateway are available")
