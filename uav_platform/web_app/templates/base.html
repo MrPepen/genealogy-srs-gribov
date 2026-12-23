@@ -1,1 +1,22 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}UAV Mission Control{% endblock %}</title><link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}"></head><body><header><div class="wrap"><h1>UAV Mission Control</h1><nav><a href="/">Главная</a><a href="/logs">Полётные логи</a><a href="/missions">Задания</a><a href="/uav">Беспилотники</a></nav></div></header><main class="wrap">{% for category,message in get_flashed_messages(with_categories=true) %}<p class="flash {{ category }}">{{ message }}</p>{% endfor %}{% block content %}{% endblock %}</main><footer><div class="wrap">Учебный прототип системы полётных заданий БПЛА</div></footer></body></html>
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}UAV Mission Control{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header><div class="wrap">
+  <h1>UAV Mission Control</h1>
+  <nav><a href="/">Главная</a><a href="/logs">Полётные логи</a><a href="/missions">Полётные задания</a><a href="/uav">БПЛА</a></nav>
+</div></header>
+<main class="wrap">
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <p class="flash {{ category }}">{{ message }}</p>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<footer><div class="wrap">Интеллектуальная система записи и воспроизведения полётных заданий БПЛА</div></footer>
+</body>
+</html>
