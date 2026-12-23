@@ -338,6 +338,8 @@ python smoke_test.py
 
 Она запускает gRPC-серверы, API Gateway и Web App, проверяет GET и POST маршруты, endpoint /health, преобразование ошибок и доступность страниц Flask Web App. Скрипт завершает запущенные процессы после выполнения проверок.
 
+Автоматизированная интеграционная проверка в GitHub Actions завершилась успешно. Проверены запуск трёх gRPC-сервисов и Gateway, REST GET/POST для трёх предметных областей, endpoint /health, преобразование NOT_FOUND в HTTP 404, преобразование UNAVAILABLE в HTTP 503 и доступность всех страниц существующего Flask Web App. Результат запуска: [UAV REST-to-gRPC integration test](https://github.com/MrPepen/genealogy-srs-gribov/actions/runs/51206358268).
+
 ## 11. Контрольные вопросы
 
 ### Раздел 1. Вопросы по gRPC и Protocol Buffers
