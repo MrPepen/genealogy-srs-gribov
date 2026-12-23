@@ -1,81 +1,96 @@
 import json
 import logging
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
-from uuid import uuid4
-from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-log = logging.getLogger("flight-logs")
+logger = logging.getLogger("flight_logs_service")
+
 PORT = int(os.getenv("PORT", "5001"))
-DATA = Path(__file__).parent / "data" / "flight_logs.json"
-LOCK = Lock()
+DATA_FILE = Path(__file__).resolve().parent / "data" / "flight_logs.json"
+DATA_LOCK = Lock()
 
 
-def read_items():
-    DATA.parent.mkdir(parents=True, exist_ok=True)
-    if not DATA.exists():
-        DATA.write_text("[]", encoding="utf-8")
-    return json.loads(DATA.read_text(encoding="utf-8"))
+def read_logs():
+    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if not DATA_FILE.exists():
+        DATA_FILE.write_text("[]", encoding="utf-8")
+    return json.loads(DATA_FILE.read_text(encoding="utf-8"))
 
 
-def save_items(items):
-    DATA.parent.mkdir(parents=True, exist_ok=True)
-    DATA.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+def write_logs(logs):
+    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+    DATA_FILE.write_text(json.dumps(logs, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 @app.before_request
-def request_log():
-    log.info("%s %s", request.method, request.path)
+def log_request():
+    logger.info("%s %s", request.method, request.path)
 
 
 @app.get("/health")
 def health():
-    return jsonify(service="flight-logs", status="ok")
+    return jsonify({"service": "Flight Logs Service", "status": "ok"})
 
 
 @app.get("/logs")
-def list_logs():
-    with LOCK:
-        return jsonify(read_items())
+def get_logs():
+    with DATA_LOCK:
+        return jsonify(read_logs())
 
 
 @app.get("/logs/<log_id>")
 def get_log(log_id):
-    with LOCK:
-        item = next((x for x in read_items() if str(x["id"]) == str(log_id)), None)
+    with DATA_LOCK:
+        item = next((entry for entry in read_logs() if str(entry["id"]) == str(log_id)), None)
     if item is None:
-        return jsonify(error="Полётный лог не найден"), 404
+        return jsonify({"error": "Полётный лог не найден"}), 404
     return jsonify(item)
 
 
 @app.post("/logs")
 def create_log():
-    body = request.get_json(silent=True) or {}
-    missing = [k for k in ("title", "uav_id", "started_at") if not body.get(k)]
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Тело запроса должно быть JSON-объектом"}), 400
+
+    required_fields = ("title", "uav_id", "started_at")
+    missing = [field for field in required_fields if not payload.get(field)]
     if missing:
-        return jsonify(error="Не заполнены обязательные поля", fields=missing), 400
-    points = body.get("points", [])
+        return jsonify({"error": "Не заполнены обязательные поля", "fields": missing}), 400
+
+    points = payload.get("points", [])
     if not isinstance(points, list):
-        return jsonify(error="Поле points должно быть массивом"), 400
-    with LOCK:
-        items = read_items()
-        next_id = max([int(x["id"]) for x in items if str(x.get("id", "")).isdigit()] or [0]) + 1
+        return jsonify({"error": "Поле points должно быть массивом"}), 400
+
+    with DATA_LOCK:
+        logs = read_logs()
+        numeric_ids = [int(entry["id"]) for entry in logs if str(entry.get("id", "")).isdigit()]
+        next_id = max(numeric_ids, default=0) + 1
+
+        requested_id = payload.get("id", next_id)
+        if not str(requested_id).isdigit() or int(requested_id) < 1:
+            return jsonify({"error": "ID полётного лога должен быть положительным целым числом"}), 400
+        if any(str(entry["id"]) == str(requested_id) for entry in logs):
+            return jsonify({"error": "Полётный лог с таким ID уже существует"}), 409
+
         item = {
-            "id": body.get("id", next_id),
-            "title": str(body["title"]),
-            "uav_id": str(body["uav_id"]),
-            "started_at": str(body["started_at"]),
-            "ended_at": body.get("ended_at"),
+            "id": int(requested_id),
+            "title": str(payload["title"]),
+            "uav_id": str(payload["uav_id"]),
+            "started_at": str(payload["started_at"]),
+            "ended_at": payload.get("ended_at"),
             "points": points,
             "created_at": datetime.now(timezone.utc).isoformat()
         }
-        items.append(item)
-        save_items(items)
+        logs.append(item)
+        write_logs(logs)
+
     return jsonify(item), 201
 
 
