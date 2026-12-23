@@ -1,125 +1,105 @@
-# UAV Mission Control
+# UAV Mission Control — REST-to-gRPC version
 
-Программный прототип для практической работы № 3-1 по добавлению API Gateway в микросервисное приложение.
+Учебное приложение для практической работы № 3-2. Внешний интерфейс Flask и API Gateway остаются REST/JSON; внутренние микросервисы работают по gRPC.
 
-## Компоненты
+## Сервисы и порты
 
-| Компонент | Порт | Назначение |
-|---|---:|---|
-| Flight Logs Service | 5001 | Полётные логи |
-| Missions Service | 5002 | Полётные задания |
-| UAV Service | 5003 | Учёт БПЛА |
-| API Gateway | 8000 | Единая точка входа |
-| Web App | 5004 | Интерфейс оператора |
+| Процесс | Порт | Протокол | Файл запуска |
+|---|---:|---|---|
+| Flight Logs Service | 5001 | gRPC | src_services/flight_logs_server.py |
+| Missions Service | 5002 | gRPC | src_services/missions_server.py |
+| UAV Service | 5003 | gRPC | src_services/uav_server.py |
+| API Gateway | 8000 | REST наружу, gRPC внутрь | api_gateway/main.py |
+| Web App | 5004 | REST/HTTP | web_app/app.py |
 
 ## Установка
 
-Откройте папку `uav_platform` в PyCharm. Создайте виртуальное окружение и установите зависимости:
+Рекомендуется Python 3.10 или 3.11. Откройте каталог uav_platform в PyCharm и создайте виртуальное окружение:
 
-```bash
+~~~bash
 python -m venv venv
-```
+~~~
 
 Windows PowerShell:
 
-```powershell
+~~~powershell
 .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
+~~~
 
 macOS/Linux:
 
-```bash
+~~~bash
 source venv/bin/activate
 pip install -r requirements.txt
-```
+~~~
 
-## Запуск
+## Компиляция Protocol Buffers
 
-Все команды выполняются из каталога `uav_platform`. Каждый компонент запускается в отдельном терминале PyCharm.
+Из корня uav_platform выполните команды:
+
+~~~bash
+python -m grpc_tools.protoc -I./protobufs --python_out=. --grpc_python_out=. ./protobufs/flight_logs.proto
+python -m grpc_tools.protoc -I./protobufs --python_out=. --grpc_python_out=. ./protobufs/missions.proto
+python -m grpc_tools.protoc -I./protobufs --python_out=. --grpc_python_out=. ./protobufs/uav.proto
+~~~
+
+Сгенерированные файлы размещаются в корне проекта. Они уже включены в репозиторий.
+
+## Запуск пяти процессов
+
+Все команды выполняются из корня uav_platform. Откройте пять терминалов PyCharm и оставьте процессы работающими.
 
 Терминал 1:
 
-```bash
-python flight_logs_service/app.py
-```
+~~~bash
+python src_services/flight_logs_server.py
+~~~
 
 Терминал 2:
 
-```bash
-python missions_service/app.py
-```
+~~~bash
+python src_services/missions_server.py
+~~~
 
 Терминал 3:
 
-```bash
-python uav_service/app.py
-```
+~~~bash
+python src_services/uav_server.py
+~~~
 
 Терминал 4:
 
-```bash
-uvicorn api_gateway.main:app --host 127.0.0.1 --port 8000 --reload
-```
+~~~bash
+uvicorn api_gateway.main:app --host 0.0.0.0 --port 8000 --reload
+~~~
 
 Терминал 5:
 
-```bash
+~~~bash
 python web_app/app.py
-```
+~~~
 
-## Адреса
+## Адреса проверки
 
-- Веб-интерфейс: http://127.0.0.1:5004
-- Swagger UI: http://127.0.0.1:8000/docs
-- Состояние компонентов: http://127.0.0.1:8000/health
-- Полётные логи: http://127.0.0.1:8000/logs
-- Полётные задания: http://127.0.0.1:8000/missions
-- Беспилотные аппараты: http://127.0.0.1:8000/uav
+- Web App: http://localhost:5004
+- Swagger UI: http://localhost:8000/docs
+- Полётные логи: http://localhost:8000/logs
+- Полётные задания: http://localhost:8000/missions
+- Беспилотные аппараты: http://localhost:8000/uav
 
-## Дополнительные задания
+Открытие портов 5001–5003 в браузере не является тестом gRPC. Для проверки внутренних RPC используйте Gateway либо gRPC-клиент.
 
-Отключение Flight Logs Service проверяет обработку HTTP 503. Перенос Missions Service на порт 5012 выполняется через переменные окружения. Добавление четвёртого полётного лога выполняется POST-запросом к /logs с ID 4. Endpoint /health агрегирует состояние трёх сервисов, а middleware API Gateway ведёт журнал запросов.
+## Автоматический smoke test
 
-Перед изменением порта сначала остановите уже работающий Missions Service сочетанием Ctrl+C в его терминале.
+Из каталога uav_platform выполните:
 
-Для проверки изменения порта в PowerShell:
+~~~bash
+python smoke_test.py
+~~~
 
-```powershell
-$env:PORT = "5012"
-python missions_service/app.py
-```
+Сценарий запускает три gRPC-сервера и Gateway, проверяет GET/POST маршруты, преобразование NOT_FOUND в HTTP 404, недоступность сервиса в HTTP 503 и страницы Flask Web App.
 
-В терминале Gateway:
+## Данные и ограничения
 
-```powershell
-$env:MISSIONS_URL = "http://127.0.0.1:5012"
-uvicorn api_gateway.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-Приложение использует локальные JSON-файлы для демонстрационных данных. Оно не подключается к реальному автопилоту и не передаёт команды управления БПЛА.
-
-## Основные маршруты Gateway
-
-- `GET /logs`, `GET /logs/{log_id}`, `POST /logs`
-- `GET /missions`, `GET /missions/{mission_id}`, `POST /missions`
-- `GET /uav`, `GET /uav/{uav_id}`, `POST /uav`
-- `GET /health`
-
-Проверить описание контрактов можно в Swagger UI: http://127.0.0.1:8000/docs.
-
-## Возможные проблемы
-
-- **Address already in use.** Порт занят другим процессом. Остановите процесс или измените порт сервиса и соответствующий URL в переменных окружения Gateway.
-- **ModuleNotFoundError.** Убедитесь, что виртуальное окружение активировано и зависимости установлены командой `pip install -r requirements.txt`.
-- **503 Service Unavailable.** Проверьте, что все три микросервиса запущены на ожидаемых портах. Состояние каждого компонента можно проверить через `GET /health`.
-- **Connection refused при обращении к Gateway.** Убедитесь, что API Gateway запущен на порту 8000.
-- **Форма не сохраняет данные.** Проверьте обязательные поля формы, сообщения в интерфейсе и журналы терминалов соответствующих процессов.
-
-## Остановка приложения
-
-Перейдите в каждый из пяти терминалов и нажмите Ctrl+C: Flight Logs Service, Missions Service, UAV Service, API Gateway и Web App. После остановки процессов виртуальное окружение можно деактивировать командой:
-
-```bash
-deactivate
-```
+Демонстрационные данные хранятся в src_services/data. Прототип не подключается к автопилоту и не управляет реальным БПЛА. Он демонстрирует архитектуру обмена данными и трансформацию REST/JSON в gRPC/Protobuf.
