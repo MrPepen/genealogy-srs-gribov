@@ -69,7 +69,9 @@ def main():
         assert logs.status_code == 200 and len(logs.json()) >= 3
         assert requests.get(f"{GATEWAY}/missions", timeout=5).status_code == 200
         assert len(requests.get(f"{GATEWAY}/uav", timeout=5).json()) >= 3
-        print("PASS: REST GET endpoints return data from gRPC services")
+        health_ok = requests.get(f"{GATEWAY}/health", timeout=5)
+        assert health_ok.status_code == 200 and health_ok.json()["status"] == "ok"
+        print("PASS: REST GET endpoints and /health return data from gRPC services")
 
         current_logs = requests.get(f"{GATEWAY}/logs", timeout=5).json()
         fourth_log = next((item for item in current_logs if int(item["id"]) == 4), None)
@@ -120,6 +122,9 @@ def main():
         stop_process(uav)
         unavailable = requests.get(f"{GATEWAY}/uav", timeout=8)
         assert unavailable.status_code == 503, (unavailable.status_code, unavailable.text)
+        degraded_health = requests.get(f"{GATEWAY}/health", timeout=8)
+        assert degraded_health.status_code == 503
+        assert degraded_health.json()["status"] == "degraded"
         web_response = requests.get(f"{WEB}/uav", timeout=5)
         assert web_response.status_code == 200
         print("PASS: gRPC UNAVAILABLE is translated to HTTP 503; Web App stays available")
