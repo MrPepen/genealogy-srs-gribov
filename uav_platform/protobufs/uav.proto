@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package uav;
+
+service UAVService {
+  rpc GetUAVs (Empty) returns (UAVList);
+  rpc GetUAV (UAVRequest) returns (UAVResponse);
+  rpc CreateUAV (CreateUAVRequest) returns (UAVResponse);
+}
+
+message Empty {}
+
+message UAVRequest {
+  string uav_id = 1;
+}
+
+message CreateUAVRequest {
+  string id = 1;
+  string model = 2;
+  string status = 3;
+  int32 max_flight_time_min = 4;
+}
+
+message UAVResponse {
+  string id = 1;
+  string model = 2;
+  string status = 3;
+  int32 max_flight_time_min = 4;
+}
+
+message UAVList {
+  repeated UAVResponse uavs = 1;
+}
