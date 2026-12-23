@@ -233,9 +233,10 @@ python -m grpc_tools.protoc -I./protobufs --python_out=. --grpc_python_out=. ./p
 
 - GET /logs, GET /logs/{log_id}, POST /logs;
 - GET /missions, GET /missions/{mission_id}, POST /missions;
-- GET /uav, GET /uav/{uav_id}, POST /uav.
+- GET /uav, GET /uav/{uav_id}, POST /uav;
+- GET /health — проверка доступности всех трёх gRPC-сервисов.
 
-Таким образом, формат обмена между Web App и Gateway не меняется.
+Маршрут /health выполняет контрольные gRPC-вызовы к каждому сервису и возвращает общий статус ok либо degraded. Он сохраняет совместимость с главной страницей существующего Flask Web App, которая использует этот маршрут для отображения состояния компонентов. Таким образом, формат обмена между Web App и Gateway не меняется.
 
 ## 9. Запуск приложения в PyCharm
 
@@ -335,7 +336,7 @@ python web_app/app.py
 python smoke_test.py
 ~~~
 
-Она запускает gRPC-серверы и API Gateway, проверяет GET и POST маршруты, преобразование ошибок и доступность страниц Flask Web App. Скрипт завершает запущенные процессы после выполнения проверок.
+Она запускает gRPC-серверы, API Gateway и Web App, проверяет GET и POST маршруты, endpoint /health, преобразование ошибок и доступность страниц Flask Web App. Скрипт завершает запущенные процессы после выполнения проверок.
 
 ## 11. Контрольные вопросы
 
