@@ -27,9 +27,14 @@ def wait_for_gateway(timeout=30):
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            response = requests.get(f"{GATEWAY}/health", timeout=2)
-            if response.status_code == 200 and response.json().get("status") == "ok":
-                return
+            root_response = requests.get(f"{GATEWAY}/", timeout=2)
+            if root_response.status_code == 200:
+                logs_response = requests.get(f"{GATEWAY}/logs", timeout=2)
+                missions_response = requests.get(f"{GATEWAY}/missions", timeout=2)
+                uav_response = requests.get(f"{GATEWAY}/uav", timeout=2)
+                if all(response.status_code == 200 for response in
+                       (logs_response, missions_response, uav_response)):
+                    return
         except requests.RequestException:
             pass
         time.sleep(0.5)
