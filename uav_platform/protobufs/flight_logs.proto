@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package flightlogs;
+
+service FlightLogsService {
+  rpc GetLogs (Empty) returns (FlightLogList);
+  rpc GetLog (FlightLogRequest) returns (FlightLogResponse);
+  rpc CreateLog (CreateFlightLogRequest) returns (FlightLogResponse);
+}
+
+message Empty {}
+
+message RoutePoint {
+  double latitude = 1;
+  double longitude = 2;
+  double altitude_m = 3;
+}
+
+message FlightLogRequest {
+  int32 log_id = 1;
+}
+
+message CreateFlightLogRequest {
+  string title = 1;
+  string uav_id = 2;
+  string started_at = 3;
+  string ended_at = 4;
+  repeated RoutePoint points = 5;
+}
+
+message FlightLogResponse {
+  int32 id = 1;
+  string title = 2;
+  string uav_id = 3;
+  string started_at = 4;
+  string ended_at = 5;
+  repeated RoutePoint points = 6;
+}
+
+message FlightLogList {
+  repeated FlightLogResponse logs = 1;
+}
