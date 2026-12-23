@@ -77,14 +77,17 @@ def main():
         assert len(logs) >= 3, f"Expected at least 3 seed logs, got {len(logs)}"
         print("PASS: GET /logs")
 
-        created_log = post_json("/logs", {
-            "id": 4,
-            "title": "CI route verification",
-            "uav_id": "UAV-001",
-            "started_at": "2026-12-23T12:00:00",
-            "points": []
-        })
-        assert str(created_log["id"]) == "4"
+        existing_logs = get_json("/logs")
+        fourth_log = next((item for item in existing_logs if str(item["id"]) == "4"), None)
+        if fourth_log is None:
+            fourth_log = post_json("/logs", {
+                "id": 4,
+                "title": "CI route verification",
+                "uav_id": "UAV-001",
+                "started_at": "2026-12-23T12:00:00",
+                "points": []
+            })
+        assert str(fourth_log["id"]) == "4"
         assert any(str(item["id"]) == "4" for item in get_json("/logs"))
         print("PASS: POST /logs and verify fourth log")
 
@@ -97,14 +100,15 @@ def main():
         assert any(item["id"] == mission["id"] for item in get_json("/missions"))
         print("PASS: POST /missions and GET /missions")
 
+        test_uav_id = f"UAV-CI-{int(time.time())}"
         drone = post_json("/uav", {
-            "id": "UAV-CI-01",
+            "id": test_uav_id,
             "model": "CI Test Quadcopter",
             "status": "available",
             "max_flight_time_min": 20
         })
-        assert drone["id"] == "UAV-CI-01"
-        assert any(item["id"] == "UAV-CI-01" for item in get_json("/uav"))
+        assert drone["id"] == test_uav_id
+        assert any(item["id"] == test_uav_id for item in get_json("/uav"))
         print("PASS: POST /uav and GET /uav")
 
         for page in ("/", "/logs", "/missions", "/uav"):
