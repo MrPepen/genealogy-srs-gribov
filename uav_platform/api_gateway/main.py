@@ -3,6 +3,7 @@ import os
 
 import grpc
 from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
 from fastapi.responses import JSONResponse
 
 import flight_logs_pb2
@@ -25,6 +26,42 @@ app = FastAPI(
     description="Внешний REST/JSON интерфейс и внутреннее взаимодействие с gRPC-сервисами БПЛА.",
     version="2.0.0"
 )
+
+
+
+class RoutePointInput(BaseModel):
+    """Проверяемая точка маршрута в географических координатах."""
+
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    altitude_m: float = Field(ge=0)
+
+
+class FlightLogInput(BaseModel):
+    """Данные полётного лога, поступающие через REST API."""
+
+    title: str = Field(min_length=1, max_length=120)
+    uav_id: str = Field(min_length=1, max_length=80)
+    started_at: str = Field(min_length=1, max_length=40)
+    ended_at: str | None = None
+    points: list[RoutePointInput] = Field(default_factory=list)
+
+
+class MissionInput(BaseModel):
+    """Данные полётного задания."""
+
+    name: str = Field(min_length=1, max_length=120)
+    uav_id: str = Field(min_length=1, max_length=80)
+    source_log_id: str = Field(min_length=1, max_length=80)
+
+
+class UAVInput(BaseModel):
+    """Данные регистрируемого беспилотного аппарата."""
+
+    id: str = Field(min_length=1, max_length=80)
+    model: str = Field(min_length=1, max_length=120)
+    status: str = Field(default="available", min_length=1, max_length=40)
+    max_flight_time_min: int = Field(default=0, ge=0)
 
 
 def handle_grpc_error(error: grpc.RpcError, service_name: str):
@@ -143,23 +180,19 @@ def get_log(log_id: int):
 
 
 @app.post("/logs")
-def create_log(payload: dict):
-    required = ("title", "uav_id", "started_at")
-    missing = [field for field in required if not payload.get(field)]
-    if missing:
-        raise HTTPException(status_code=400, detail={"error": "Не заполнены обязательные поля", "fields": missing})
+def create_log(payload: FlightLogInput):
     try:
         request = flight_logs_pb2.CreateFlightLogRequest(
-            title=str(payload["title"]),
-            uav_id=str(payload["uav_id"]),
-            started_at=str(payload["started_at"]),
-            ended_at=str(payload.get("ended_at") or "")
+            title=payload.title,
+            uav_id=payload.uav_id,
+            started_at=payload.started_at,
+            ended_at=payload.ended_at or ""
         )
-        for point in payload.get("points", []):
+        for point in payload.points:
             request.points.add(
-                latitude=float(point.get("latitude", 0)),
-                longitude=float(point.get("longitude", 0)),
-                altitude_m=float(point.get("altitude_m", 0))
+                latitude=point.latitude,
+                longitude=point.longitude,
+                altitude_m=point.altitude_m
             )
         with grpc.insecure_channel(FLIGHT_LOGS_TARGET) as channel:
             stub = flight_logs_pb2_grpc.FlightLogsServiceStub(channel)
@@ -195,16 +228,12 @@ def get_mission(mission_id: str):
 
 
 @app.post("/missions")
-def create_mission(payload: dict):
-    required = ("name", "uav_id", "source_log_id")
-    missing = [field for field in required if not payload.get(field)]
-    if missing:
-        raise HTTPException(status_code=400, detail={"error": "Не заполнены обязательные поля", "fields": missing})
+def create_mission(payload: MissionInput):
     try:
         request = missions_pb2.CreateMissionRequest(
-            name=str(payload["name"]),
-            uav_id=str(payload["uav_id"]),
-            source_log_id=str(payload["source_log_id"])
+            name=payload.name,
+            uav_id=payload.uav_id,
+            source_log_id=payload.source_log_id
         )
         with grpc.insecure_channel(MISSIONS_TARGET) as channel:
             stub = missions_pb2_grpc.MissionsServiceStub(channel)
@@ -238,17 +267,13 @@ def get_uav(uav_id: str):
 
 
 @app.post("/uav")
-def create_uav(payload: dict):
-    required = ("id", "model")
-    missing = [field for field in required if not payload.get(field)]
-    if missing:
-        raise HTTPException(status_code=400, detail={"error": "Не заполнены обязательные поля", "fields": missing})
+def create_uav(payload: UAVInput):
     try:
         request = uav_pb2.CreateUAVRequest(
-            id=str(payload["id"]),
-            model=str(payload["model"]),
-            status=str(payload.get("status") or "available"),
-            max_flight_time_min=int(payload.get("max_flight_time_min") or 0)
+            id=payload.id,
+            model=payload.model,
+            status=payload.status,
+            max_flight_time_min=payload.max_flight_time_min
         )
         with grpc.insecure_channel(UAV_TARGET) as channel:
             stub = uav_pb2_grpc.UAVServiceStub(channel)
