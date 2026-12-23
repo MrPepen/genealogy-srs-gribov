@@ -170,7 +170,20 @@ python -c "import httpx; r = httpx.post('http://localhost:8000/uav', json={'id':
 
 Ожидаемый результат: HTTP 422 Unprocessable Entity.
 
-## 10. Итоги работы
+## 10. Результаты автоматической проверки
+
+После исправления замечаний Ruff GitHub Actions успешно выполнил оба workflow на коммите `10f82d0e9eb00e878b6d8f305c179eee7b1a5201`:
+
+- **Ruff:** проверка завершилась без ошибок.
+- **Bandit:** уязвимостей уровня Medium и High не обнаружено.
+- **pytest:** все 25 тестов завершились успешно.
+- **Покрытие кода:** 83,20% при установленном минимуме 60%.
+- **Интеграционный запуск:** Protocol Buffers успешно скомпилированы, синтаксис Python проверен, REST-to-gRPC smoke test завершился со статусом SUCCESS.
+
+Workflow Quality Gates: https://github.com/MrPepen/genealogy-srs-gribov/actions/runs/51231948093  
+Интеграционный workflow: https://github.com/MrPepen/genealogy-srs-gribov/actions/runs/51231948071
+
+## 11. Итоги работы
 
 В проект добавлены модульные тесты для трёх gRPC-сервисов и API Gateway, измерение покрытия кода, линтер Ruff, анализатор безопасности Bandit и автоматический workflow GitHub Actions.
 
