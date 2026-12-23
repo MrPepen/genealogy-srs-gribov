@@ -1,1 +1,28 @@
-{% extends "base.html" %}{% block title %}Главная — UAV Mission Control{% endblock %}{% block content %}<section class="hero"><h2>Интеллектуальная система полётных заданий БПЛА</h2><p>Единый интерфейс для работы с полётными логами, заданиями и зарегистрированными беспилотными аппаратами.</p></section><div class="cards"><a class="card" href="/logs"><h3>Полётные логи</h3><p>Просмотр и сохранение записей полётов.</p></a><a class="card" href="/missions"><h3>Полётные задания</h3><p>Создание заданий на основе сохранённых логов.</p></a><a class="card" href="/uav"><h3>Беспилотные аппараты</h3><p>Просмотр и регистрация БПЛА.</p></a></div><p class="note">Учебное приложение не подключается к реальному автопилоту.</p>{% endblock %}
+{% extends "base.html" %}
+{% block title %}Главная — UAV Mission Control{% endblock %}
+{% block content %}
+<section class="hero">
+  <h2>Интеллектуальная система записи и воспроизведения полётных заданий БПЛА</h2>
+  <p>Учебное веб-приложение для хранения полётных логов, управления заданиями и учёта беспилотных аппаратов.</p>
+</section>
+<section class="panel">
+  <h2>Состояние микросервисов</h2>
+  <p class="status {{ 'ok' if health.status == 'ok' else 'error' }}">
+    {% if health.status == 'ok' %}Все сервисы доступны{% else %}Есть недоступные компоненты{% endif %}
+  </p>
+  {% if health.services %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Сервис</th><th>Состояние</th></tr></thead>
+    <tbody>{% for name, service in health.services.items() %}
+      <tr><td>{{ name }}</td><td>{{ service.status }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% elif health.error %}<p class="flash error">API Gateway недоступен: {{ health.error }}</p>{% endif %}
+</section>
+<div class="cards">
+  <a class="card" href="/logs"><h3>Полётные логи</h3><p>Просмотр и добавление записей полётов.</p></a>
+  <a class="card" href="/missions"><h3>Полётные задания</h3><p>Создание и просмотр заданий на основе сохранённых логов.</p></a>
+  <a class="card" href="/uav"><h3>Беспилотные аппараты</h3><p>Просмотр и регистрация БПЛА.</p></a>
+</div>
+<p class="note">Прототип работает с демонстрационными данными и не подключается к реальному автопилоту.</p>
+{% endblock %}
